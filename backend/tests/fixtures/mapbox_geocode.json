@@ -1,0 +1,27 @@
+[
+  {
+    "label": "Nashville, Tennessee, United States",
+    "lat": 36.1627,
+    "lng": -86.7816
+  },
+  {
+    "label": "Knoxville, Tennessee, United States",
+    "lat": 35.9606,
+    "lng": -83.9207
+  },
+  {
+    "label": "Asheville, North Carolina, United States",
+    "lat": 35.5951,
+    "lng": -82.5515
+  },
+  {
+    "label": "Memphis, Tennessee, United States",
+    "lat": 35.1495,
+    "lng": -90.049
+  },
+  {
+    "label": "Atlanta, Georgia, United States",
+    "lat": 33.749,
+    "lng": -84.388
+  }
+]
