@@ -96,8 +96,9 @@ def _fetch_chunk(
                     if retry_after and retry_after.isdigit()
                     else 1.5 * (attempt + 1)
                 )
-                time.sleep(delay)
-                continue
+                if delay <= 5.0:
+                    time.sleep(delay)
+                    continue
             resp.raise_for_status()
             break
         data = resp.json()
