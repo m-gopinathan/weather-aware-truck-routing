@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MapView } from "./components/MapView";
 import { TripForm } from "./components/TripForm";
 import { useTripStore } from "./state/tripStore";
 
@@ -36,10 +37,7 @@ function RouterWorkspace() {
       </aside>
 
       <main className="map-pane">
-        <div className="empty-map-state">
-          <h2>Enter a trip to view routes and weather risk</h2>
-          <p>Mapbox route layers and 48h heatmap will render here.</p>
-        </div>
+        <MapView />
       </main>
     </div>
   );
