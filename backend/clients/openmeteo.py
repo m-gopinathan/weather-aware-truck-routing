@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import time
 from bisect import bisect_right
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -17,8 +18,9 @@ from clients import mock
 OPENMETEO_URL = "https://api.open-meteo.com/v1/forecast"
 HOURLY_VARS = "wind_speed_10m,rain,snowfall"
 CHUNK_SIZE = 50
-MAX_WORKERS = 4
+MAX_WORKERS = 2
 REQUEST_TIMEOUT_S = 15
+MAX_429_RETRIES = 3
 
 
 def _parse_utc(ts: str) -> float:
@@ -85,8 +87,19 @@ def _fetch_chunk(
     if cached is not None:
         payload = cached
     else:
-        resp = requests.get(OPENMETEO_URL, params=params, timeout=REQUEST_TIMEOUT_S)
-        resp.raise_for_status()
+        for attempt in range(MAX_429_RETRIES + 1):
+            resp = requests.get(OPENMETEO_URL, params=params, timeout=REQUEST_TIMEOUT_S)
+            if resp.status_code == 429 and attempt < MAX_429_RETRIES:
+                retry_after = resp.headers.get("Retry-After")
+                delay = (
+                    float(retry_after)
+                    if retry_after and retry_after.isdigit()
+                    else 1.5 * (attempt + 1)
+                )
+                time.sleep(delay)
+                continue
+            resp.raise_for_status()
+            break
         data = resp.json()
         payload = data if isinstance(data, list) else [data]
         cache.set(cache_key, payload, timeout=settings.WEATHER_CACHE_TTL)

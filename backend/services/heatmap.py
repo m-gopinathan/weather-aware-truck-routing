@@ -42,7 +42,8 @@ def build_heatmap(
 
     for raw_route in routes:
         profile = _build_profile(raw_route)
-        for mile in checkpoint_miles(profile.total_mi, GRID_STEP_MI):
+        step = max(GRID_STEP_MI, int(profile.total_mi // 25))
+        for mile in checkpoint_miles(profile.total_mi, step):
             lng, lat, _ = locate(profile, mile)
             lng_prev, lat_prev, _ = locate(profile, max(0.0, mile - 1.0))
             lng_next, lat_next, _ = locate(profile, min(profile.total_mi, mile + 1.0))
