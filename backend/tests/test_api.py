@@ -112,3 +112,30 @@ def test_analyze_upstream_error_returns_502(
     resp = client.post("/api/analyze/", data=_valid_payload(), format="json")
     assert resp.status_code == 502
     assert "error" in resp.json()
+
+
+def test_heatmap_end_to_end_with_mocks(settings: pytest.fixture) -> None:
+    """POST /api/heatmap/ returns 49 hours of precomputed GeoJSON risk points."""
+    settings.USE_MOCKS = True
+    client = APIClient()
+
+    resp = client.post("/api/heatmap/", data=_valid_payload(), format="json")
+    assert resp.status_code == 200
+    body = resp.json()
+
+    assert body["hours"] == 49
+    assert body["start"].endswith(":00:00Z")
+    geojson = body["geojson"]
+    assert geojson["type"] == "FeatureCollection"
+    features = geojson["features"]
+    assert len(features) > 10
+
+    for feat in features:
+        assert feat["type"] == "Feature"
+        assert feat["geometry"]["type"] == "Point"
+        assert len(feat["geometry"]["coordinates"]) == 2
+        props = feat["properties"]
+        for h in range(49):
+            key = f"h{h}"
+            assert key in props
+            assert 0 <= props[key] <= 4

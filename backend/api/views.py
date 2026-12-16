@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from api.serializers import TripRequestSerializer
 from clients.mapbox import geocode as mapbox_geocode
 from services.analysis import analyze_trip
+from services.heatmap import build_heatmap
 
 
 @api_view(["GET"])
@@ -49,6 +50,27 @@ def analyze(request: Request) -> Response:
             departure=data["departure"],
             load_lb=data["load_lb"],
             interval=data["interval"],
+        )
+    except requests.RequestException as exc:
+        return Response(
+            {"error": f"Upstream routing or weather service error: {exc}"},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+    return Response(result)
+
+
+@api_view(["POST"])
+def heatmap(request: Request) -> Response:
+    """Return 48-hour precomputed corridor weather risk GeoJSON."""
+    serializer = TripRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    try:
+        result = build_heatmap(
+            origin=data["origin"],
+            destination=data["destination"],
+            departure=data["departure"],
+            load_lb=data["load_lb"],
         )
     except requests.RequestException as exc:
         return Response(
