@@ -12,6 +12,8 @@ import type { Checkpoint, RouteOption } from "../api/types";
 import { formatDuration, formatLocalTime } from "../lib/format";
 import { getRiskMeta, RISK_COLORS } from "../lib/risk";
 import { useTripStore } from "../state/tripStore";
+import { HeatmapLayer } from "./HeatmapLayer";
+import { TimeSlider } from "./TimeSlider";
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || "";
 const HAS_VALID_TOKEN =
@@ -142,6 +144,7 @@ export function MapView() {
     origin,
     destination,
     result,
+    isAnalyzing,
     selectedRouteId,
     hoveredRouteId,
     flyToTarget,
@@ -268,6 +271,12 @@ export function MapView() {
       >
         <NavigationControl position="top-right" />
 
+        <HeatmapLayer
+          beforeId={
+            orderedRoutes[0] ? `route-casing-${orderedRoutes[0].id}` : undefined
+          }
+        />
+
         {orderedRoutes.map((route) => (
           <RouteLayers
             key={route.id}
@@ -339,12 +348,21 @@ export function MapView() {
         )}
       </Map>
 
-      {!result && (
+      {!result && !isAnalyzing && (
         <div className="map-empty-overlay">
           Enter origin, destination, departure, and load weight to compare 3
           weather-aware routes.
         </div>
       )}
+
+      {isAnalyzing && (
+        <div className="map-loading-overlay" role="status" aria-live="polite">
+          <span className="loading-dot" />
+          Analyzing routes and weather checkpoints...
+        </div>
+      )}
+
+      <TimeSlider />
     </div>
   );
 }

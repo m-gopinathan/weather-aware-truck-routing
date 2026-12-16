@@ -17,6 +17,7 @@ const INTERVALS: { value: IntervalOption; label: string }[] = [
 export function TripForm() {
   const {
     setEndpoints,
+    setIsAnalyzing,
     setResult,
     setHeatmap,
     setHeatmapLoading,
@@ -39,7 +40,11 @@ export function TripForm() {
   );
 
   const mutation = useMutation({
-    mutationFn: (payload: TripRequest) => analyzeTrip(payload),
+    mutationFn: (payload: TripRequest) => {
+      setIsAnalyzing(true);
+      return analyzeTrip(payload);
+    },
+    onSettled: () => setIsAnalyzing(false),
     onSuccess: (data, payload) => {
       setEndpoints(payload.origin, payload.destination);
       setResult(data);

@@ -12,6 +12,7 @@ interface TripState {
   origin: Place | null;
   destination: Place | null;
   result: AnalyzeResponse | null;
+  isAnalyzing: boolean;
   heatmap: HeatmapResponse | null;
   heatmapLoading: boolean;
   heatmapError: string | null;
@@ -22,6 +23,7 @@ interface TripState {
   flyToTarget: FlyToTarget | null;
 
   setEndpoints: (origin: Place, destination: Place) => void;
+  setIsAnalyzing: (analyzing: boolean) => void;
   setResult: (result: AnalyzeResponse) => void;
   setHeatmap: (heatmap: HeatmapResponse | null) => void;
   setHeatmapLoading: (loading: boolean) => void;
@@ -37,6 +39,7 @@ export const useTripStore = create<TripState>((set) => ({
   origin: null,
   destination: null,
   result: null,
+  isAnalyzing: false,
   heatmap: null,
   heatmapLoading: false,
   heatmapError: null,
@@ -47,6 +50,7 @@ export const useTripStore = create<TripState>((set) => ({
   flyToTarget: null,
 
   setEndpoints: (origin, destination) => set({ origin, destination }),
+  setIsAnalyzing: (isAnalyzing) => set({ isAnalyzing }),
   setResult: (result) =>
     set({
       result,
