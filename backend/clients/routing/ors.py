@@ -14,7 +14,7 @@ from clients.routing.base import RawRoute, RoutingError, summarize_steps
 logger = logging.getLogger(__name__)
 
 ORS_DIRECTIONS_URL = (
-    "https://api.openrouteservice.org/v2/directions/driving-hgv/geojson"
+    "https://api.heigit.org/openrouteservice/v2/directions/driving-hgv/geojson"
 )
 REQUEST_TIMEOUT_S = 12
 

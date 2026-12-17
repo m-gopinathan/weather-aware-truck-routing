@@ -52,7 +52,10 @@ def geocode(query: str) -> list[dict[str, Any]]:
         return list(cached)
 
     if provider == "ors" and settings.ORS_API_KEY:
-        results = ors_geocoder.autocomplete(q, limit=MAX_RESULTS)
+        try:
+            results = ors_geocoder.autocomplete(q, limit=MAX_RESULTS)
+        except GeocodeError:
+            results = photon_geocoder.autocomplete(q, limit=MAX_RESULTS)
     else:
         results = photon_geocoder.autocomplete(q, limit=MAX_RESULTS)
 

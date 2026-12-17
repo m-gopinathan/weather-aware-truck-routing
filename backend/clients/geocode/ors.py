@@ -5,7 +5,7 @@ from typing import Any
 import requests
 from django.conf import settings
 
-ORS_GEOCODE_URL = "https://api.openrouteservice.org/geocode/autocomplete"
+ORS_GEOCODE_URL = "https://api.heigit.org/openrouteservice/geocode/autocomplete"
 REQUEST_TIMEOUT_S = 8
 
 
