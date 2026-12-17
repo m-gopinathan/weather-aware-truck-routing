@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: truck-weather-router-api
+    name: spotter-api
     runtime: python
     rootDir: backend
     buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
@@ -10,11 +10,21 @@ services:
         generateValue: true
       - key: DJANGO_DEBUG
         value: "0"
-      - key: MAPBOX_TOKEN
+      - key: ROUTING_PROVIDER
+        value: "ors"
+      - key: ROUTING_FALLBACKS
+        value: "osrm,mock"
+      - key: ORS_API_KEY
         sync: false
+      - key: ORS_DAILY_LIMIT
+        value: "2000"
+      - key: OSRM_URL
+        value: "https://router.project-osrm.org"
+      - key: GEOCODER
+        value: "ors"
+      - key: USE_MOCKS
+        value: "0"
       - key: CORS_ALLOWED_ORIGINS
         sync: false
       - key: ALLOWED_HOSTS
         sync: false
-      - key: USE_MOCKS
-        value: "0"
