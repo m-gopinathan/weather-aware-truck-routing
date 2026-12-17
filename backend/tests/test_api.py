@@ -1,10 +1,12 @@
-"""End-to-end API tests using USE_MOCKS=1 fixtures."""
+"""End-to-end API integration tests using USE_MOCKS=1 fixtures."""
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import requests
 from rest_framework.test import APIClient
+
+from clients.openmeteo import WeatherError
+from clients.routing.base import RoutingError
 
 
 def _valid_payload(hours_ahead: int = 1, **overrides) -> dict:
@@ -29,12 +31,17 @@ def _valid_payload(hours_ahead: int = 1, **overrides) -> dict:
 
 
 def test_geocode_endpoint_and_validation(settings: pytest.fixture) -> None:
-    """GET /api/geocode/ returns places for valid q and 400 when q is empty."""
+    """GET /api/geocode/ enforces q, <3 char empty list, and returns up to 5 places."""
     settings.USE_MOCKS = True
     client = APIClient()
 
     bad = client.get("/api/geocode/")
     assert bad.status_code == 400
+    assert "error" in bad.json()
+
+    short = client.get("/api/geocode/?q=na")
+    assert short.status_code == 200
+    assert short.json() == []
 
     ok = client.get("/api/geocode/?q=Nashville")
     assert ok.status_code == 200
@@ -44,13 +51,17 @@ def test_geocode_endpoint_and_validation(settings: pytest.fixture) -> None:
 
 
 def test_analyze_end_to_end_with_mocks(settings: pytest.fixture) -> None:
-    """POST /api/analyze/ returns 3 routes, increasing ETAs, valid levels, and recommendation."""
+    """POST /api/analyze/ returns Spotter schema: trip, 3 routes, ETAs, recommendation."""
     settings.USE_MOCKS = True
     client = APIClient()
 
     resp = client.post("/api/analyze/", data=_valid_payload(), format="json")
     assert resp.status_code == 200
     body = resp.json()
+
+    assert body["trip"]["provider"] == "mock"
+    assert body["trip"]["forecast_coverage"]["complete"] is True
+    assert isinstance(body["notices"], list)
 
     routes = body["routes"]
     assert len(routes) == 3
@@ -61,11 +72,14 @@ def test_analyze_end_to_end_with_mocks(settings: pytest.fixture) -> None:
     assert set(rec["ranking"]) == route_ids
     assert isinstance(rec["reason"], str) and rec["reason"]
     assert isinstance(rec["all_blocked"], bool)
+    assert isinstance(rec["unsafe_ids"], list)
 
     for route in routes:
         assert route["distance_mi"] > 0
         assert route["duration_s"] > 0
-        assert len(route["checkpoints"]) >= 2
+        assert route["checkpoint_count"] == len(route["checkpoints"])
+        assert "classification" in route["metrics"]
+        assert "UNKNOWN" in route["metrics"]["miles_by_level"]
         assert len(route["risk_segments"]) >= 1
 
         etas = [datetime.fromisoformat(cp["eta"]) for cp in route["checkpoints"]]
@@ -74,9 +88,10 @@ def test_analyze_end_to_end_with_mocks(settings: pytest.fixture) -> None:
 
         for cp in route["checkpoints"]:
             assert 0 <= cp["level"] <= 4
-        for seg in route["risk_segments"]:
-            assert 0 <= seg["level"] <= 4
-            assert len(seg["coords"]) >= 2
+            assert 0 <= cp["base_level"] <= 4
+            assert cp["weather"]["available"] is True
+            assert cp["weather"]["temp_f"] is not None
+            assert cp["weather"]["description"] != ""
 
 
 @pytest.mark.parametrize(
@@ -87,31 +102,48 @@ def test_analyze_end_to_end_with_mocks(settings: pytest.fixture) -> None:
         {"load_lb": 0},
         {"load_lb": 80_001},
         {"interval": "15"},
+        {
+            "destination": {
+                "lat": 36.1627,
+                "lng": -86.7816,
+                "label": "Nashville, Tennessee, United States",
+            }
+        },
     ],
 )
 def test_analyze_validation_errors(settings: pytest.fixture, overrides: dict) -> None:
-    """POST /api/analyze/ rejects out-of-range departure, load_lb, or interval."""
+    """POST /api/analyze/ returns 400 {"error": ...} on invalid inputs."""
     settings.USE_MOCKS = True
     client = APIClient()
     resp = client.post("/api/analyze/", data=_valid_payload(**overrides), format="json")
     assert resp.status_code == 400
+    assert "error" in resp.json()
 
 
-def test_analyze_upstream_error_returns_502(
+def test_analyze_upstream_error_and_timeout(
     monkeypatch: pytest.MonkeyPatch, settings: pytest.fixture
 ) -> None:
-    """Upstream RequestException during /api/analyze/ returns HTTP 502."""
+    """RoutingError/WeatherError return 502, or 504 on timeout."""
     settings.USE_MOCKS = True
+    client = APIClient()
+
     monkeypatch.setattr(
-        "services.analysis.directions",
+        "services.analysis.build_routes",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RoutingError("ORS down")),
+    )
+    resp_502 = client.post("/api/analyze/", data=_valid_payload(), format="json")
+    assert resp_502.status_code == 502
+    assert "error" in resp_502.json()
+
+    monkeypatch.setattr(
+        "services.analysis.build_routes",
         lambda *args, **kwargs: (_ for _ in ()).throw(
-            requests.RequestException("Mapbox timeout")
+            WeatherError("Open-Meteo timeout", is_timeout=True)
         ),
     )
-    client = APIClient()
-    resp = client.post("/api/analyze/", data=_valid_payload(), format="json")
-    assert resp.status_code == 502
-    assert "error" in resp.json()
+    resp_504 = client.post("/api/analyze/", data=_valid_payload(), format="json")
+    assert resp_504.status_code == 504
+    assert "error" in resp_504.json()
 
 
 def test_heatmap_end_to_end_with_mocks(settings: pytest.fixture) -> None:

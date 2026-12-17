@@ -80,6 +80,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "60/min",
     },
+    "EXCEPTION_HANDLER": "api.exceptions.custom_exception_handler",
 }
 
 MAPBOX_TOKEN = os.environ.get("MAPBOX_TOKEN", "")

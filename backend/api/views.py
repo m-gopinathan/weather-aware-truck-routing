@@ -1,13 +1,15 @@
 """API views (thin HTTP layer only; no business logic)."""
 
-import requests
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from api.serializers import TripRequestSerializer
-from clients.mapbox import geocode as mapbox_geocode
+from clients.geocode.base import GeocodeError
+from clients.geocode.base import geocode as geocode_places
+from clients.openmeteo import WeatherError
+from clients.routing.base import RoutingError
 from services.analysis import analyze_trip
 from services.heatmap import build_heatmap
 
@@ -20,7 +22,7 @@ def health(request: Request) -> Response:
 
 @api_view(["GET"])
 def geocode(request: Request) -> Response:
-    """Geocode a place query string via Mapbox (or mock fixtures)."""
+    """Geocode a place query string via configured adapter (min 3 chars)."""
     query = (request.query_params.get("q") or "").strip()
     if not query:
         return Response(
@@ -28,18 +30,20 @@ def geocode(request: Request) -> Response:
             status=status.HTTP_400_BAD_REQUEST,
         )
     try:
-        results = mapbox_geocode(query)
-    except requests.RequestException as exc:
-        return Response(
-            {"error": f"Geocoding service unavailable: {exc}"},
-            status=status.HTTP_502_BAD_GATEWAY,
+        results = geocode_places(query)
+    except GeocodeError as exc:
+        code = (
+            status.HTTP_504_GATEWAY_TIMEOUT
+            if exc.is_timeout
+            else status.HTTP_502_BAD_GATEWAY
         )
+        return Response({"error": str(exc)}, status=code)
     return Response(results)
 
 
 @api_view(["POST"])
 def analyze(request: Request) -> Response:
-    """Analyze 3 candidate routes for weather risk and recommend the safest option."""
+    """Analyze up to 3 routes for weather risk and recommend the safest option."""
     serializer = TripRequestSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
@@ -51,11 +55,13 @@ def analyze(request: Request) -> Response:
             load_lb=data["load_lb"],
             interval=data["interval"],
         )
-    except requests.RequestException as exc:
-        return Response(
-            {"error": f"Upstream routing or weather service error: {exc}"},
-            status=status.HTTP_502_BAD_GATEWAY,
+    except (RoutingError, WeatherError) as exc:
+        code = (
+            status.HTTP_504_GATEWAY_TIMEOUT
+            if exc.is_timeout
+            else status.HTTP_502_BAD_GATEWAY
         )
+        return Response({"error": str(exc)}, status=code)
     return Response(result)
 
 
@@ -72,9 +78,11 @@ def heatmap(request: Request) -> Response:
             departure=data["departure"],
             load_lb=data["load_lb"],
         )
-    except requests.RequestException as exc:
-        return Response(
-            {"error": f"Upstream routing or weather service error: {exc}"},
-            status=status.HTTP_502_BAD_GATEWAY,
+    except (RoutingError, WeatherError) as exc:
+        code = (
+            status.HTTP_504_GATEWAY_TIMEOUT
+            if exc.is_timeout
+            else status.HTTP_502_BAD_GATEWAY
         )
+        return Response({"error": str(exc)}, status=code)
     return Response(result)

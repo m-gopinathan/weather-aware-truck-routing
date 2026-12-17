@@ -3,11 +3,11 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from clients.mapbox import directions, ensure_three
 from clients.openmeteo import fetch_weather
 from core.geometry import bearing, checkpoint_miles, locate, offset_point
 from core.risk import assess
-from services.analysis import _build_profile, _iso_utc
+from services.analysis import _iso_utc
+from services.routes_builder import build_routes
 
 GRID_STEP_MI = 25
 CORRIDOR_OFFSET_MI = 15.0
@@ -28,8 +28,7 @@ def build_heatmap(
     dest_xy = (float(destination["lng"]), float(destination["lat"]))
     fallback_brng = bearing(orig_xy[0], orig_xy[1], dest_xy[0], dest_xy[1])
 
-    raw_routes = directions([orig_xy, dest_xy], alternatives=True)
-    routes, _ = ensure_three(orig_xy, dest_xy, raw_routes)
+    raw_routes, _, _ = build_routes(orig_xy, dest_xy)
 
     seen: set[tuple[float, float]] = set()
     grid_points: list[tuple[float, float]] = []
@@ -40,8 +39,8 @@ def build_heatmap(
             seen.add(key)
             grid_points.append(key)
 
-    for raw_route in routes:
-        profile = _build_profile(raw_route)
+    for raw_route in raw_routes:
+        profile = raw_route.to_profile()
         step = max(GRID_STEP_MI, int(profile.total_mi // 25))
         for mile in checkpoint_miles(profile.total_mi, step):
             lng, lat, _ = locate(profile, mile)
