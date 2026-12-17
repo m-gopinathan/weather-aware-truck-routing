@@ -31,7 +31,7 @@ def haversine_mi(lng1: float, lat1: float, lng2: float, lat2: float) -> float:
 
 @dataclass(frozen=True)
 class Profile:
-    """Cumulative distance (miles) and truck-adjusted duration (seconds) along a route."""
+    """Cumulative distance (miles) and duration (seconds) along a route polyline."""
 
     coords: list[list[float]]
     cum_mi: list[float]
@@ -44,23 +44,74 @@ class Profile:
 
     @property
     def total_sec(self) -> float:
-        """Total truck-adjusted route duration in seconds."""
+        """Total route duration in seconds."""
         return self.cum_sec[-1] if self.cum_sec else 0.0
 
     @classmethod
-    def from_mapbox(
+    def from_osrm(
         cls,
         coords: Sequence[Coord],
         distances_m: Sequence[float],
         durations_s: Sequence[float],
+        truck_factor: float = TRUCK_FACTOR,
     ) -> "Profile":
-        """Build a Profile from Mapbox LineString coordinates and leg annotations."""
+        """Build a Profile from OSRM/Mapbox per-coordinate distance & duration annotations."""
         pts = [[float(c[0]), float(c[1])] for c in coords]
         cum_mi = [0.0]
         cum_sec = [0.0]
         for dist_m, dur_s in zip(distances_m, durations_s):
             cum_mi.append(cum_mi[-1] + float(dist_m) / M_PER_MI)
-            cum_sec.append(cum_sec[-1] + float(dur_s) * TRUCK_FACTOR)
+            cum_sec.append(cum_sec[-1] + float(dur_s) * truck_factor)
+        return cls(coords=pts, cum_mi=cum_mi, cum_sec=cum_sec)
+
+    # Alias kept for backward compatibility with legacy callers until Phase 6.
+    from_mapbox = from_osrm
+
+    @classmethod
+    def from_ors_anchors(
+        cls,
+        coords: Sequence[Coord],
+        anchors: Sequence[tuple[int, int, float, float]],
+        truck_factor: float = 1.0,
+    ) -> "Profile":
+        """Build a Profile from ORS step anchors (start_idx, end_idx, dist_m, dur_s).
+
+        Between each step's way_points [start_idx, end_idx], step distance and duration
+        are distributed across intermediate segments proportionally to haversine length.
+        """
+        pts = [[float(c[0]), float(c[1])] for c in coords]
+        n = len(pts)
+        if n == 0:
+            return cls(coords=[], cum_mi=[], cum_sec=[])
+        if n == 1:
+            return cls(coords=pts, cum_mi=[0.0], cum_sec=[0.0])
+
+        seg_mi = [0.0] * (n - 1)
+        seg_sec = [0.0] * (n - 1)
+
+        for start_idx, end_idx, step_dist_m, step_dur_s in anchors:
+            lo = max(0, start_idx)
+            hi = min(n - 1, end_idx)
+            if hi <= lo:
+                continue
+            havs = [
+                haversine_mi(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1])
+                for i in range(lo, hi)
+            ]
+            total_hav = sum(havs)
+            step_mi = float(step_dist_m) / M_PER_MI
+            step_sec = float(step_dur_s) * truck_factor
+            count = hi - lo
+            for offset, h in enumerate(havs):
+                frac = (h / total_hav) if total_hav > 0.0 else (1.0 / count)
+                seg_mi[lo + offset] = step_mi * frac
+                seg_sec[lo + offset] = step_sec * frac
+
+        cum_mi = [0.0]
+        cum_sec = [0.0]
+        for d, t in zip(seg_mi, seg_sec):
+            cum_mi.append(cum_mi[-1] + d)
+            cum_sec.append(cum_sec[-1] + t)
         return cls(coords=pts, cum_mi=cum_mi, cum_sec=cum_sec)
 
 
@@ -90,6 +141,11 @@ def locate(profile: Profile, mile: float) -> tuple[float, float, float]:
     return lng, lat, sec
 
 
+def miles_to_destination(total_mi: float, mile: float) -> float:
+    """Return remaining miles from the given milepost to the destination."""
+    return max(0.0, total_mi - mile)
+
+
 def auto_interval(total_mi: float) -> int:
     """Choose checkpoint spacing in miles based on total route length."""
     if total_mi < AUTO_SHORT_MI:
@@ -100,7 +156,7 @@ def auto_interval(total_mi: float) -> int:
 
 
 def checkpoint_miles(total_mi: float, step: int) -> list[float]:
-    """Generate checkpoint mileposts including mile 0 and the destination."""
+    """Generate unique checkpoint mileposts including mile 0 and destination."""
     if step <= 0:
         raise ValueError("step must be positive")
     if total_mi <= 0.0:
@@ -114,9 +170,15 @@ def checkpoint_miles(total_mi: float, step: int) -> list[float]:
         miles.append(float(total_mi))
     elif len(miles) > 1:
         miles[-1] = float(total_mi)
-    else:
+    elif remaining > 0.0:
         miles.append(float(total_mi))
-    return miles
+
+    # Deduplicate while preserving order in case of exact float boundary match.
+    deduped: list[float] = []
+    for m in miles:
+        if not deduped or abs(m - deduped[-1]) > 1e-9:
+            deduped.append(m)
+    return deduped
 
 
 def segment_bounds(
@@ -132,24 +194,6 @@ def segment_bounds(
         hi = end if i == len(miles) - 1 else (m + miles[i + 1]) / 2.0
         bounds.append((lo, hi))
     return bounds
-
-
-def slice_polyline(profile: Profile, lo_mi: float, hi_mi: float) -> list[list[float]]:
-    """Extract polyline coordinates between lo_mi and hi_mi inclusive."""
-    if hi_mi <= lo_mi or not profile.coords:
-        lng, lat, _ = locate(profile, lo_mi)
-        return [[lng, lat]]
-
-    start_lng, start_lat, _ = locate(profile, lo_mi)
-    end_lng, end_lat, _ = locate(profile, hi_mi)
-
-    pts: list[list[float]] = [[start_lng, start_lat]]
-    for coord, d in zip(profile.coords, profile.cum_mi):
-        if lo_mi < d < hi_mi:
-            pts.append([coord[0], coord[1]])
-    if pts[-1] != [end_lng, end_lat]:
-        pts.append([end_lng, end_lat])
-    return pts
 
 
 def bearing(lng1: float, lat1: float, lng2: float, lat2: float) -> float:

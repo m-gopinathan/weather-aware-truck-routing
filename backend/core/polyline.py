@@ -1,10 +1,30 @@
-"""Polyline simplification and risk-segment merging."""
+"""Polyline slicing, simplification, and risk-segment merging."""
 
 import math
 from collections.abc import Sequence
 from typing import Any
 
+from core.geometry import Profile, locate
+
 DEFAULT_SIMPLIFY_TOL_DEG = 0.0005
+
+
+def slice_polyline(profile: Profile, lo_mi: float, hi_mi: float) -> list[list[float]]:
+    """Extract polyline coordinates between lo_mi and hi_mi inclusive."""
+    if hi_mi <= lo_mi or not profile.coords:
+        lng, lat, _ = locate(profile, lo_mi)
+        return [[lng, lat]]
+
+    start_lng, start_lat, _ = locate(profile, lo_mi)
+    end_lng, end_lat, _ = locate(profile, hi_mi)
+
+    pts: list[list[float]] = [[start_lng, start_lat]]
+    for coord, d in zip(profile.coords, profile.cum_mi):
+        if lo_mi < d < hi_mi:
+            pts.append([coord[0], coord[1]])
+    if pts[-1] != [end_lng, end_lat]:
+        pts.append([end_lng, end_lat])
+    return pts
 
 
 def _perp_distance(

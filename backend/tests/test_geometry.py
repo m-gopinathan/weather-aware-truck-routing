@@ -11,20 +11,20 @@ from core.geometry import (
     checkpoint_miles,
     haversine_mi,
     locate,
+    miles_to_destination,
     offset_point,
     overlap_ratio,
     segment_bounds,
-    slice_polyline,
 )
-from core.polyline import merge_risk_segments, simplify
+from core.polyline import merge_risk_segments, simplify, slice_polyline
 
 
-def test_straight_two_point_route_midpoint_and_clamping() -> None:
-    """locate() interpolates midpoint coordinates/ETA and clamps at route ends."""
+def test_osrm_profile_midpoint_and_clamping() -> None:
+    """Profile.from_osrm scales durations by TRUCK_FACTOR and locate() clamps ends."""
     coords = [[-90.0, 35.0], [-88.0, 35.0]]
     dist_m = [100.0 * M_PER_MI]
     dur_s = [3600.0]
-    profile = Profile.from_mapbox(coords, dist_m, dur_s)
+    profile = Profile.from_osrm(coords, dist_m, dur_s)
 
     assert profile.total_mi == pytest.approx(100.0)
     assert profile.total_sec == pytest.approx(3600.0 * TRUCK_FACTOR)
@@ -38,12 +38,35 @@ def test_straight_two_point_route_midpoint_and_clamping() -> None:
     assert locate(profile, 150.0) == (-88.0, 35.0, pytest.approx(3600.0 * TRUCK_FACTOR))
 
 
-def test_checkpoint_miles_exact_and_remainder() -> None:
-    """checkpoint_miles includes mile 0, step intervals, and destination."""
+def test_ors_anchor_interpolation_proportional_to_haversine() -> None:
+    """Profile.from_ors_anchors distributes step distance/duration by haversine length."""
+    # Two sub-segments of equal latitude delta -> equal haversine distance.
+    coords = [[-90.0, 35.0], [-89.0, 35.0], [-88.0, 35.0]]
+    anchors = [(0, 2, 100.0 * M_PER_MI, 3600.0)]
+    profile = Profile.from_ors_anchors(coords, anchors, truck_factor=1.0)
+
+    assert profile.total_mi == pytest.approx(100.0)
+    assert profile.total_sec == pytest.approx(3600.0)
+
+    lng_mid, lat_mid, sec_mid = locate(profile, 50.0)
+    assert lng_mid == pytest.approx(-89.0)
+    assert lat_mid == pytest.approx(35.0)
+    assert sec_mid == pytest.approx(1800.0)
+
+
+def test_checkpoint_miles_exact_remainder_and_no_duplicates() -> None:
+    """checkpoint_miles includes mile 0, step intervals, destination, and no duplicates."""
     assert checkpoint_miles(100.0, 25) == [0.0, 25.0, 50.0, 75.0, 100.0]
     assert checkpoint_miles(100.2, 25) == [0.0, 25.0, 50.0, 75.0, 100.2]
-    assert checkpoint_miles(50.3, 50) == [0.0, 50.3]
+    assert checkpoint_miles(25.0, 25) == [0.0, 25.0]
+    assert checkpoint_miles(25.2, 25) == [0.0, 25.2]
     assert checkpoint_miles(0.0, 10) == [0.0]
+
+
+def test_miles_to_destination() -> None:
+    """miles_to_destination returns remaining miles clamped at 0."""
+    assert miles_to_destination(120.5, 20.5) == pytest.approx(100.0)
+    assert miles_to_destination(120.5, 130.0) == 0.0
 
 
 @pytest.mark.parametrize(
@@ -92,7 +115,7 @@ def test_overlap_ratio() -> None:
 def test_slice_polyline_and_merge_simplify() -> None:
     """slice_polyline extracts sub-path and merge_risk_segments merges + simplifies."""
     coords = [[-90.0, 35.0], [-89.5, 35.0], [-89.0, 35.0]]
-    profile = Profile.from_mapbox(
+    profile = Profile.from_osrm(
         coords, [50.0 * M_PER_MI, 50.0 * M_PER_MI], [1800, 1800]
     )
 
@@ -100,7 +123,6 @@ def test_slice_polyline_and_merge_simplify() -> None:
     assert sliced[0][0] == pytest.approx(-89.75)
     assert sliced[-1][0] == pytest.approx(-89.25)
 
-    # Collinear points should simplify down to endpoints.
     collinear = [[0.0, 0.0], [0.5, 0.0], [1.0, 0.0]]
     assert simplify(collinear, tolerance=0.0005) == [[0.0, 0.0], [1.0, 0.0]]
 

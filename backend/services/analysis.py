@@ -11,10 +11,9 @@ from core.geometry import (
     checkpoint_miles,
     locate,
     segment_bounds,
-    slice_polyline,
 )
 from core.metrics import RouteMetrics, compute_metrics
-from core.polyline import merge_risk_segments
+from core.polyline import merge_risk_segments, slice_polyline
 from core.recommend import recommend
 from core.risk import Risk, assess
 
