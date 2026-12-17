@@ -1,8 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
+import { AlertTriangle, RefreshCw, Route as RouteIcon } from "lucide-react";
 import { useState } from "react";
 import { ApiError, analyzeTrip, fetchHeatmap } from "../api/client";
 import type { IntervalOption, Place, TripRequest } from "../api/types";
-import { toLocalDateTimeInputValue } from "../lib/format";
+import {
+  getLocalTimezoneLabel,
+  toLocalDateTimeInputValue,
+} from "../lib/format";
 import { useTripStore } from "../state/tripStore";
 import { PlaceInput } from "./PlaceInput";
 
@@ -14,6 +18,12 @@ const INTERVALS: { value: IntervalOption; label: string }[] = [
   { value: "50", label: "50 mi" },
 ];
 
+function defaultDepartureLocal(): string {
+  const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  d.setHours(6, 0, 0, 0);
+  return toLocalDateTimeInputValue(d);
+}
+
 export function TripForm() {
   const {
     setEndpoints,
@@ -22,18 +32,18 @@ export function TripForm() {
     setHeatmap,
     setHeatmapLoading,
     setHeatmapError,
+    setMobileTab,
   } = useTripStore();
 
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
-  const [departureLocal, setDepartureLocal] = useState(() =>
-    toLocalDateTimeInputValue(new Date(Date.now() + 60 * 60 * 1000)),
-  );
+  const [departureLocal, setDepartureLocal] = useState(defaultDepartureLocal);
   const [loadText, setLoadText] = useState("45000");
   const [interval, setInterval] = useState<IntervalOption>("auto");
   const [formError, setFormError] = useState<string | null>(null);
   const [lastPayload, setLastPayload] = useState<TripRequest | null>(null);
 
+  const tzLabel = getLocalTimezoneLabel();
   const nowMin = toLocalDateTimeInputValue(new Date());
   const maxDate = toLocalDateTimeInputValue(
     new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
@@ -48,6 +58,7 @@ export function TripForm() {
     onSuccess: (data, payload) => {
       setEndpoints(payload.origin, payload.destination);
       setResult(data);
+      setMobileTab("routes");
       setHeatmap(null);
       setHeatmapError(null);
       setHeatmapLoading(true);
@@ -64,18 +75,16 @@ export function TripForm() {
 
   const validateAndBuild = (): TripRequest | null => {
     if (!origin) {
-      setFormError("Please select an origin from the autocomplete dropdown.");
+      setFormError("Select an origin from the autocomplete dropdown.");
       return null;
     }
     if (!destination) {
-      setFormError(
-        "Please select a destination from the autocomplete dropdown.",
-      );
+      setFormError("Select a destination from the autocomplete dropdown.");
       return null;
     }
     const depDate = new Date(departureLocal);
     if (Number.isNaN(depDate.getTime())) {
-      setFormError("Please enter a valid departure date and time.");
+      setFormError("Enter a valid departure date and time.");
       return null;
     }
     const loadNum = Number(loadText);
@@ -109,29 +118,35 @@ export function TripForm() {
     (mutation.error instanceof Error ? mutation.error.message : null);
 
   return (
-    <form className="trip-form" onSubmit={handleSubmit} noValidate>
+    <form className="flex flex-col gap-3.5" onSubmit={handleSubmit} noValidate>
       <PlaceInput
         label="Origin"
-        placeholder="Search origin city (US / Canada)"
+        placeholder="Search city or terminal (min 3 chars)"
         value={origin}
         onChange={setOrigin}
       />
 
       <PlaceInput
         label="Destination"
-        placeholder="Search destination city (US / Canada)"
+        placeholder="Search city or terminal (min 3 chars)"
         value={destination}
         onChange={setDestination}
       />
 
-      <div className="field">
-        <label className="field-label" htmlFor="departure-input">
-          Departure (Local Time)
-        </label>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <label
+            className="text-xs font-semibold tracking-wide text-slate-300 uppercase"
+            htmlFor="departure-input"
+          >
+            Departure
+          </label>
+          <span className="text-[11px] text-slate-400">{tzLabel}</span>
+        </div>
         <input
           id="departure-input"
           type="datetime-local"
-          className="text-input"
+          className="w-full rounded-md border border-[#263142] bg-[#0f141c] px-2.5 py-2 text-sm text-slate-100 focus:border-teal-400 focus:outline-none"
           value={departureLocal}
           min={nowMin}
           max={maxDate}
@@ -139,8 +154,11 @@ export function TripForm() {
         />
       </div>
 
-      <div className="field">
-        <label className="field-label" htmlFor="load-input">
+      <div className="flex flex-col gap-1.5">
+        <label
+          className="text-xs font-semibold tracking-wide text-slate-300 uppercase"
+          htmlFor="load-input"
+        >
           Load Weight (1 – 80,000 lb)
         </label>
         <input
@@ -149,16 +167,24 @@ export function TripForm() {
           min={1}
           max={80000}
           step={500}
-          className="text-input"
+          className="w-full rounded-md border border-[#263142] bg-[#0f141c] px-2.5 py-2 text-sm text-slate-100 focus:border-teal-400 focus:outline-none"
           value={loadText}
           onChange={(e) => setLoadText(e.target.value)}
         />
-        <div className="preset-row" role="group" aria-label="Load presets">
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="group"
+          aria-label="Load presets"
+        >
           {LOAD_PRESETS.map((preset) => (
             <button
               key={preset}
               type="button"
-              className={`chip-btn ${Number(loadText) === preset ? "active" : ""}`}
+              className={`rounded border px-2.5 py-1 text-xs font-medium transition-colors ${
+                Number(loadText) === preset
+                  ? "border-teal-400 bg-teal-500/20 text-teal-200"
+                  : "border-[#263142] bg-[#0f141c] text-slate-300 hover:border-slate-500"
+              }`}
               onClick={() => setLoadText(String(preset))}
             >
               {(preset / 1000).toFixed(0)}k lb
@@ -167,10 +193,12 @@ export function TripForm() {
         </div>
       </div>
 
-      <div className="field">
-        <span className="field-label">Checkpoint Interval</span>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs font-semibold tracking-wide text-slate-300 uppercase">
+          Checkpoint Interval
+        </span>
         <div
-          className="segmented-control"
+          className="grid grid-cols-4 overflow-hidden rounded-md border border-[#263142] bg-[#0f141c]"
           role="group"
           aria-label="Checkpoint interval"
         >
@@ -178,7 +206,11 @@ export function TripForm() {
             <button
               key={opt.value}
               type="button"
-              className={`seg-btn ${interval === opt.value ? "active" : ""}`}
+              className={`border-r border-[#263142] py-2 text-xs font-medium transition-colors last:border-r-0 ${
+                interval === opt.value
+                  ? "bg-teal-500 text-slate-950 font-semibold"
+                  : "text-slate-300 hover:bg-[#1b2432]"
+              }`}
               onClick={() => setInterval(opt.value)}
             >
               {opt.label}
@@ -188,14 +220,21 @@ export function TripForm() {
       </div>
 
       {errMessage && (
-        <div className="error-card" role="alert">
-          <span>{errMessage}</span>
+        <div
+          className="flex items-start justify-between gap-2 rounded-md border border-red-500/40 bg-red-950/50 p-2.5 text-xs text-red-200"
+          role="alert"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <span>{errMessage}</span>
+          </div>
           {apiErr?.retryable && lastPayload && (
             <button
               type="button"
-              className="retry-btn"
+              className="flex shrink-0 items-center gap-1 rounded border border-red-400/50 bg-red-900/40 px-2 py-1 text-[11px] font-semibold text-red-100 hover:bg-red-800/50"
               onClick={() => mutation.mutate(lastPayload)}
             >
+              <RefreshCw className="h-3 w-3" />
               Retry
             </button>
           )}
@@ -204,11 +243,17 @@ export function TripForm() {
 
       <button
         type="submit"
-        className="submit-btn"
         disabled={mutation.isPending}
+        className="flex w-full items-center justify-center gap-2 rounded-md bg-teal-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-teal-400 disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {mutation.isPending ? "Analyzing Routes..." : "Analyze Routes"}
+        <RouteIcon className="h-4 w-4" />
+        {mutation.isPending ? "Generating Routes..." : "Generate Routes"}
       </button>
+
+      <p className="text-[11px] leading-relaxed text-slate-400">
+        Routes are advisory only and not guaranteed compliant with all truck
+        restrictions. OSRM fallback routes are car-based (1.12× duration).
+      </p>
     </form>
   );
 }

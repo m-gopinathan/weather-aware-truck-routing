@@ -11,9 +11,17 @@ export function formatLocalTime(isoUtc: string): string {
   return date.toLocaleString([], {
     month: "short",
     day: "numeric",
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+export function getLocalTimezoneLabel(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Local";
+  } catch {
+    return "Local";
+  }
 }
 
 export function toLocalDateTimeInputValue(date: Date): string {

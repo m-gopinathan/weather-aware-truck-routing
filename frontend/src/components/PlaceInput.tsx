@@ -1,3 +1,4 @@
+import { Check, Loader2, MapPin } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { geocodePlaces } from "../api/client";
 import type { Place } from "../api/types";
@@ -8,6 +9,8 @@ interface PlaceInputProps {
   value: Place | null;
   onChange: (place: Place | null) => void;
 }
+
+const MIN_CHARS = 3;
 
 export function PlaceInput({
   label,
@@ -45,9 +48,10 @@ export function PlaceInput({
 
   useEffect(() => {
     const trimmed = text.trim();
-    if (!trimmed || (value && trimmed === value.label)) {
+    if (trimmed.length < MIN_CHARS || (value && trimmed === value.label)) {
       setResults([]);
       setLoading(false);
+      if (trimmed.length < MIN_CHARS) setOpen(false);
       return;
     }
 
@@ -102,15 +106,24 @@ export function PlaceInput({
   };
 
   return (
-    <div className="field" ref={containerRef}>
-      <label className="field-label" htmlFor={inputId}>
+    <div className="flex flex-col gap-1.5" ref={containerRef}>
+      <label
+        className="text-xs font-semibold tracking-wide text-slate-300 uppercase"
+        htmlFor={inputId}
+      >
         {label}
       </label>
-      <div className="autocomplete-wrap">
+      <div className="relative">
+        <MapPin
+          className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400"
+          aria-hidden="true"
+        />
         <input
           id={inputId}
           type="text"
-          className={`text-input ${value ? "input-valid" : ""}`}
+          className={`w-full rounded-md border bg-[#0f141c] py-2 pr-8 pl-8 text-sm text-slate-100 placeholder-slate-500 transition-colors focus:border-teal-400 focus:outline-none ${
+            value ? "border-emerald-500/70" : "border-[#263142]"
+          }`}
           placeholder={placeholder}
           value={text}
           autoComplete="off"
@@ -125,15 +138,33 @@ export function PlaceInput({
           }}
           onKeyDown={handleKeyDown}
         />
-        {loading && <span className="input-spinner" aria-hidden="true" />}
+        {loading ? (
+          <Loader2
+            className="absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 animate-spin text-teal-400"
+            aria-hidden="true"
+          />
+        ) : value ? (
+          <Check
+            className="absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 text-emerald-400"
+            aria-hidden="true"
+          />
+        ) : null}
+
         {open && results.length > 0 && (
-          <ul className="autocomplete-list" role="listbox">
+          <ul
+            className="absolute top-[calc(100%+4px)] right-0 left-0 z-30 max-h-56 overflow-y-auto rounded-md border border-[#263142] bg-[#161e29] p-1 shadow-xl"
+            role="listbox"
+          >
             {results.map((item, idx) => (
               <li
                 key={`${item.label}-${item.lat}-${item.lng}`}
                 role="option"
                 aria-selected={idx === activeIdx}
-                className={`autocomplete-item ${idx === activeIdx ? "active" : ""}`}
+                className={`cursor-pointer rounded px-2.5 py-2 text-xs transition-colors ${
+                  idx === activeIdx
+                    ? "bg-teal-500/20 text-teal-200"
+                    : "text-slate-200 hover:bg-[#1f2937]"
+                }`}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   selectPlace(item);
@@ -145,6 +176,11 @@ export function PlaceInput({
           </ul>
         )}
       </div>
+      {text.trim().length > 0 && text.trim().length < MIN_CHARS && !value && (
+        <span className="text-[11px] text-slate-400">
+          Enter at least {MIN_CHARS} characters to search
+        </span>
+      )}
     </div>
   );
 }

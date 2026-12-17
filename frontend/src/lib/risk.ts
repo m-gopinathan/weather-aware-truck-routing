@@ -1,10 +1,12 @@
 export const RISK_COLORS = [
-  "#2e7d32",
-  "#f9a825",
-  "#ef6c00",
-  "#c62828",
-  "#212121",
+  "#2e9e5b",
+  "#f2c230",
+  "#f08a1c",
+  "#d63a2f",
+  "#7a0f12",
 ] as const;
+
+export const UNKNOWN_RISK_COLOR = "#64748b";
 
 export const RISK_NAMES = [
   "Low",
@@ -20,9 +22,10 @@ export const RISK_KEYS = [
   "HIGH",
   "SEVERE",
   "NO_TRAVEL",
+  "UNKNOWN",
 ] as const;
 
-export type RiskLevel = 0 | 1 | 2 | 3 | 4;
+export type RiskLevel = -1 | 0 | 1 | 2 | 3 | 4;
 
 export function getRiskMeta(level: number): {
   level: RiskLevel;
@@ -30,11 +33,20 @@ export function getRiskMeta(level: number): {
   name: string;
   textColor: string;
 } {
-  const clamped = Math.max(0, Math.min(4, Math.round(level))) as RiskLevel;
+  if (level < 0) {
+    return {
+      level: -1,
+      color: UNKNOWN_RISK_COLOR,
+      name: "Unknown",
+      textColor: "#f8fafc",
+    };
+  }
+  const clamped = Math.max(0, Math.min(4, Math.round(level))) as
+    0 | 1 | 2 | 3 | 4;
   return {
     level: clamped,
     color: RISK_COLORS[clamped],
     name: RISK_NAMES[clamped],
-    textColor: clamped === 1 ? "#1f2937" : "#ffffff",
+    textColor: clamped === 1 ? "#0f172a" : "#ffffff",
   };
 }
