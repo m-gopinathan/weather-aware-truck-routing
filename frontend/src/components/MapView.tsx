@@ -424,7 +424,7 @@ export function MapView() {
           aria-pressed={showCheckpoints}
           className={`flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
             showCheckpoints
-              ? "border-teal-500/70 bg-teal-500/15 text-teal-200"
+              ? "border-teal-400 bg-[#131922]/95 text-teal-300"
               : "border-[#263142] bg-[#131922]/95 text-slate-400"
           }`}
         >
@@ -437,7 +437,7 @@ export function MapView() {
           aria-pressed={showHeatmap}
           className={`flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors ${
             showHeatmap
-              ? "border-teal-500/70 bg-teal-500/15 text-teal-200"
+              ? "border-teal-400 bg-[#131922]/95 text-teal-300"
               : "border-[#263142] bg-[#131922]/95 text-slate-400"
           }`}
         >
