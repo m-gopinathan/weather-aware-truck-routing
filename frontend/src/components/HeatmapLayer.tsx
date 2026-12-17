@@ -1,5 +1,6 @@
+import type maplibregl from "maplibre-gl";
 import { useDeferredValue } from "react";
-import { Layer, Source } from "react-map-gl";
+import { Layer, Source } from "react-map-gl/maplibre";
 import { useTripStore } from "../state/tripStore";
 
 interface HeatmapLayerProps {
@@ -19,7 +20,7 @@ export function HeatmapLayer({ beforeId }: HeatmapLayerProps) {
     "/",
     ["to-number", ["get", `h${deferredHour}`], 0],
     4,
-  ] as unknown as mapboxgl.ExpressionSpecification;
+  ] as unknown as maplibregl.ExpressionSpecification;
 
   return (
     <Source id="weather-heatmap-src" type="geojson" data={heatmap.geojson}>

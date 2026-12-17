@@ -85,3 +85,18 @@ REST_FRAMEWORK = {
 MAPBOX_TOKEN = os.environ.get("MAPBOX_TOKEN", "")
 USE_MOCKS = os.environ.get("USE_MOCKS", "0").lower() in ("1", "true", "yes")
 WEATHER_CACHE_TTL = 1800  # 30 minutes
+ROUTING_CACHE_TTL = 6 * 3600  # 6 hours
+GEOCODE_CACHE_TTL = 24 * 3600  # 24 hours
+
+ROUTING_PROVIDER = os.environ.get("ROUTING_PROVIDER", "ors").lower()
+ROUTING_FALLBACKS = [
+    p.strip().lower()
+    for p in os.environ.get("ROUTING_FALLBACKS", "osrm,mock").split(",")
+    if p.strip()
+]
+ORS_API_KEY = os.environ.get("ORS_API_KEY", "")
+ORS_DAILY_LIMIT = int(os.environ.get("ORS_DAILY_LIMIT", "2000"))
+ORS_TRUCK_WEIGHT_T = os.environ.get("ORS_TRUCK_WEIGHT_T", "").strip()
+ORS_TRUCK_HEIGHT_M = os.environ.get("ORS_TRUCK_HEIGHT_M", "").strip()
+OSRM_URL = os.environ.get("OSRM_URL", "https://router.project-osrm.org").rstrip("/")
+GEOCODER = os.environ.get("GEOCODER", "ors").lower()

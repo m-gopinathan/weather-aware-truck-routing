@@ -1,3 +1,4 @@
+import type maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Map, {
   Layer,
@@ -7,7 +8,7 @@ import Map, {
   Source,
   type MapLayerMouseEvent,
   type MapRef,
-} from "react-map-gl";
+} from "react-map-gl/maplibre";
 import type { Checkpoint, RouteOption } from "../api/types";
 import { formatDuration, formatLocalTime } from "../lib/format";
 import { getRiskMeta, RISK_COLORS } from "../lib/risk";
@@ -15,9 +16,9 @@ import { useTripStore } from "../state/tripStore";
 import { HeatmapLayer } from "./HeatmapLayer";
 import { TimeSlider } from "./TimeSlider";
 
-const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN || "";
-const HAS_VALID_TOKEN =
-  Boolean(MAPBOX_TOKEN) && MAPBOX_TOKEN !== "your-public-mapbox-token";
+const MAP_STYLE_URL =
+  import.meta.env.VITE_MAP_STYLE_URL ||
+  "https://tiles.openfreemap.org/styles/liberty";
 
 const RISK_COLOR_EXPRESSION = [
   "match",
@@ -33,7 +34,7 @@ const RISK_COLOR_EXPRESSION = [
   4,
   RISK_COLORS[4],
   RISK_COLORS[0],
-] as unknown as mapboxgl.ExpressionSpecification;
+] as unknown as maplibregl.ExpressionSpecification;
 
 interface SelectedCheckpoint {
   routeId: string;
@@ -241,30 +242,17 @@ export function MapView() {
     setPopupCp(null);
   };
 
-  if (!HAS_VALID_TOKEN) {
-    return (
-      <div className="empty-map-state">
-        <h2>Mapbox token required for map tiles</h2>
-        <p>
-          Add <code>VITE_MAPBOX_TOKEN=your_public_token</code> to{" "}
-          <code>frontend/.env</code> and restart the dev server.
-        </p>
-      </div>
-    );
-  }
-
   return (
     <div className="map-wrapper">
       <Map
         ref={mapRef}
-        mapboxAccessToken={MAPBOX_TOKEN}
         initialViewState={{
           longitude: -86.5,
           latitude: 38.5,
           zoom: 4,
         }}
         style={{ width: "100%", height: "100%" }}
-        mapStyle="mapbox://styles/mapbox/light-v11"
+        mapStyle={MAP_STYLE_URL}
         interactiveLayerIds={interactiveLayerIds}
         onClick={handleMapClick}
         cursor={interactiveLayerIds.length > 0 ? "pointer" : "grab"}
