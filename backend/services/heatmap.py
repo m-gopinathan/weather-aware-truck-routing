@@ -6,7 +6,7 @@ from typing import Any
 from clients.openmeteo import fetch_weather
 from core.geometry import bearing, checkpoint_miles, locate, offset_point
 from core.risk import assess
-from services.analysis import _iso_utc
+from services.analysis import UNKNOWN_LEVEL, _iso_utc
 from services.routes_builder import build_routes
 
 GRID_STEP_MI = 25
@@ -20,7 +20,7 @@ def build_heatmap(
     departure: datetime,
     load_lb: int,
 ) -> dict[str, Any]:
-    """Precompute 49 hourly risk levels (h0..h48) across the trip corridor."""
+    """Precompute 49 hourly risk, wind, rain, and snow layers across the corridor."""
     dep_utc = departure.astimezone(UTC)
     t0 = dep_utc.replace(minute=0, second=0, microsecond=0)
 
@@ -62,6 +62,7 @@ def build_heatmap(
         return {
             "start": _iso_utc(t0),
             "hours": HOURS_COUNT,
+            "unavailable_hours": list(range(HOURS_COUNT)),
             "geojson": {"type": "FeatureCollection", "features": []},
         }
 
@@ -70,14 +71,26 @@ def build_heatmap(
     series_list = fetch_weather(grid_points, start_date, end_date)
 
     features: list[dict[str, Any]] = []
+    hour_has_data = [False] * HOURS_COUNT
+
     for (lat, lng), series in zip(grid_points, series_list):
-        props: dict[str, int] = {}
+        props: dict[str, int | float | None] = {}
         for h in range(HOURS_COUNT):
             ts = t0 + timedelta(hours=h)
             wind = series.at("wind_speed_10m", ts)
             rain = series.at("rain", ts)
             snow = series.at("snowfall", ts)
-            props[f"h{h}"] = int(assess(wind, rain, snow, load_lb).level)
+            if wind is None or rain is None or snow is None:
+                props[f"h{h}"] = UNKNOWN_LEVEL
+                props[f"w{h}"] = None
+                props[f"r{h}"] = None
+                props[f"s{h}"] = None
+            else:
+                hour_has_data[h] = True
+                props[f"h{h}"] = int(assess(wind, rain, snow, load_lb).level)
+                props[f"w{h}"] = round(wind, 1)
+                props[f"r{h}"] = round(rain, 2)
+                props[f"s{h}"] = round(snow, 2)
 
         features.append(
             {
@@ -87,8 +100,10 @@ def build_heatmap(
             }
         )
 
+    unavailable_hours = [h for h, ok in enumerate(hour_has_data) if not ok]
     return {
         "start": _iso_utc(t0),
         "hours": HOURS_COUNT,
+        "unavailable_hours": unavailable_hours,
         "geojson": {"type": "FeatureCollection", "features": features},
     }

@@ -147,7 +147,7 @@ def test_analyze_upstream_error_and_timeout(
 
 
 def test_heatmap_end_to_end_with_mocks(settings: pytest.fixture) -> None:
-    """POST /api/heatmap/ returns 49 hours of precomputed GeoJSON risk points."""
+    """POST /api/heatmap/ returns 49 hours of h/w/r/s GeoJSON risk points."""
     settings.USE_MOCKS = True
     client = APIClient()
 
@@ -157,6 +157,7 @@ def test_heatmap_end_to_end_with_mocks(settings: pytest.fixture) -> None:
 
     assert body["hours"] == 49
     assert body["start"].endswith(":00:00Z")
+    assert body["unavailable_hours"] == []
     geojson = body["geojson"]
     assert geojson["type"] == "FeatureCollection"
     features = geojson["features"]
@@ -168,6 +169,47 @@ def test_heatmap_end_to_end_with_mocks(settings: pytest.fixture) -> None:
         assert len(feat["geometry"]["coordinates"]) == 2
         props = feat["properties"]
         for h in range(49):
-            key = f"h{h}"
-            assert key in props
-            assert 0 <= props[key] <= 4
+            assert 0 <= props[f"h{h}"] <= 4
+            assert props[f"w{h}"] is not None
+            assert props[f"r{h}"] is not None
+            assert props[f"s{h}"] is not None
+
+
+def test_heatmap_marks_out_of_range_hours_unavailable(
+    monkeypatch: pytest.MonkeyPatch, settings: pytest.fixture
+) -> None:
+    """Out-of-range forecast hours are marked -1 (never fabricated)."""
+    from clients.openmeteo import Series
+
+    settings.USE_MOCKS = True
+    dep = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+    # Only return 2 hours of forecast coverage -> hours 2..48 must be unavailable (-1).
+    monkeypatch.setattr(
+        "services.heatmap.fetch_weather",
+        lambda pts, s, e: [
+            Series(
+                times=["2026-12-18T12:00", "2026-12-18T13:00"],
+                variables={
+                    "wind_speed_10m": [10.0, 12.0],
+                    "rain": [0.0, 0.0],
+                    "snowfall": [0.0, 0.0],
+                    "temperature_2m": [10.0, 11.0],
+                    "weather_code": [0, 1],
+                },
+            )
+            for _ in pts
+        ],
+    )
+    from services.heatmap import build_heatmap
+
+    res = build_heatmap(
+        {"lat": 36.1627, "lng": -86.7816, "label": "Nashville"},
+        {"lat": 35.5951, "lng": -82.5515, "label": "Asheville"},
+        dep,
+        45000,
+    )
+    assert res["unavailable_hours"] == list(range(2, 49))
+    props = res["geojson"]["features"][0]["properties"]
+    assert props["h0"] == 0
+    assert props["h2"] == -1
+    assert props["w2"] is None
