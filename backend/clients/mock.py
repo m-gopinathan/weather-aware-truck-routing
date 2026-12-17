@@ -75,6 +75,14 @@ def mock_weather(
             round(max(0.0, base_snow[(h + shift) % n_template]), 3)
             for h in range(total_hours)
         ]
+        temp_c = [
+            round(12.0 - (6.0 if snow[h] > 0 else 0.0) + 3.0 * (h % 6) / 6.0, 1)
+            for h in range(total_hours)
+        ]
+        wmo = [
+            73 if snow[h] >= 0.5 else (63 if rain[h] >= 0.1 else 2)
+            for h in range(total_hours)
+        ]
         result.append(
             Series(
                 times=times,
@@ -82,6 +90,8 @@ def mock_weather(
                     "wind_speed_10m": wind,
                     "rain": rain,
                     "snowfall": snow,
+                    "temperature_2m": temp_c,
+                    "weather_code": wmo,
                 },
             )
         )

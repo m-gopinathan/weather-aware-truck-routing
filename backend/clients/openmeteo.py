@@ -16,55 +16,159 @@ from django.core.cache import cache
 from clients import mock
 
 OPENMETEO_URL = "https://api.open-meteo.com/v1/forecast"
-HOURLY_VARS = "wind_speed_10m,rain,snowfall"
+HOURLY_VARS = "wind_speed_10m,rain,snowfall,temperature_2m,weather_code"
 CHUNK_SIZE = 50
-MAX_WORKERS = 2
+MAX_WORKERS = 4
 REQUEST_TIMEOUT_S = 15
-MAX_429_RETRIES = 3
+MAX_RETRIES = 2
+
+WMO_DESCRIPTIONS: dict[int, str] = {
+    0: "Clear sky",
+    1: "Mainly clear",
+    2: "Partly cloudy",
+    3: "Overcast",
+    45: "Fog",
+    48: "Depositing rime fog",
+    51: "Light drizzle",
+    53: "Moderate drizzle",
+    55: "Dense drizzle",
+    56: "Freezing drizzle",
+    57: "Dense freezing drizzle",
+    61: "Light rain",
+    63: "Moderate rain",
+    65: "Heavy rain",
+    66: "Light freezing rain",
+    67: "Heavy freezing rain",
+    71: "Light snow",
+    73: "Moderate snow",
+    75: "Heavy snow",
+    77: "Snow grains",
+    80: "Light rain showers",
+    81: "Moderate rain showers",
+    82: "Violent rain showers",
+    85: "Light snow showers",
+    86: "Heavy snow showers",
+    95: "Thunderstorm",
+    96: "Thunderstorm with hail",
+    99: "Severe thunderstorm with hail",
+}
 
 
-def _parse_utc(ts: str) -> float:
-    """Parse an ISO8601 timestamp string as UTC epoch seconds."""
+class WeatherError(Exception):
+    """Raised when Open-Meteo fails or times out."""
+
+    def __init__(self, message: str, *, is_timeout: bool = False) -> None:
+        super().__init__(message)
+        self.is_timeout = is_timeout
+
+
+def _parse_utc(ts: str) -> datetime:
+    """Parse an ISO8601 timestamp string as a UTC datetime."""
     cleaned = ts.replace("Z", "+00:00")
     dt = datetime.fromisoformat(cleaned)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=UTC)
-    return dt.timestamp()
+    return dt.astimezone(UTC)
+
+
+def c_to_f(temp_c: float | None) -> float | None:
+    """Convert Celsius to Fahrenheit rounded to 1 decimal, preserving None."""
+    if temp_c is None:
+        return None
+    return round(temp_c * 9.0 / 5.0 + 32.0, 1)
+
+
+def describe_weather_code(code: int | None) -> str:
+    """Return human-readable description for a WMO weather code."""
+    if code is None:
+        return "Forecast unavailable"
+    return WMO_DESCRIPTIONS.get(code, f"Weather code {code}")
 
 
 class Series:
-    """Hourly weather time series with linear interpolation and None->0 handling."""
+    """Hourly weather time series with linear interpolation and missing-data tracking."""
 
     def __init__(
         self, times: Sequence[str], variables: dict[str, Sequence[Any]]
     ) -> None:
-        self.epochs: list[float] = [_parse_utc(t) for t in times]
-        self.variables: dict[str, list[float]] = {
-            name: [0.0 if v is None else float(v) for v in vals]
+        dts = [_parse_utc(t) for t in times]
+        self.epochs: list[float] = [dt.timestamp() for dt in dts]
+        self.times_iso: list[str] = [
+            dt.isoformat().replace("+00:00", "Z") for dt in dts
+        ]
+        self.variables: dict[str, list[float | None]] = {
+            name: [None if v is None else float(v) for v in vals]
             for name, vals in variables.items()
         }
 
-    def at(self, var: str, timestamp: datetime) -> float:
-        """Linearly interpolate variable value at UTC timestamp, clamped at ends."""
-        vals = self.variables.get(var, [])
-        if not self.epochs or not vals:
-            return 0.0
+    @property
+    def coverage_from(self) -> str | None:
+        """Earliest forecast timestamp in UTC ISO format."""
+        return self.times_iso[0] if self.times_iso else None
+
+    @property
+    def coverage_to(self) -> str | None:
+        """Latest forecast timestamp in UTC ISO format."""
+        return self.times_iso[-1] if self.times_iso else None
+
+    def in_range(self, timestamp: datetime) -> bool:
+        """Return True iff timestamp lies within the returned forecast window."""
+        if not self.epochs:
+            return False
         dt = (
             timestamp.replace(tzinfo=UTC)
             if timestamp.tzinfo is None
             else timestamp.astimezone(UTC)
         )
         t = dt.timestamp()
-        if t <= self.epochs[0]:
+        return self.epochs[0] <= t <= self.epochs[-1]
+
+    def at(self, var: str, timestamp: datetime) -> float | None:
+        """Linearly interpolate variable value at UTC timestamp, or None if unavailable."""
+        vals = self.variables.get(var, [])
+        if not self.epochs or not vals or not self.in_range(timestamp):
+            return None
+
+        dt = (
+            timestamp.replace(tzinfo=UTC)
+            if timestamp.tzinfo is None
+            else timestamp.astimezone(UTC)
+        )
+        t = dt.timestamp()
+        if t == self.epochs[0]:
             return vals[0]
-        if t >= self.epochs[-1]:
+        if t == self.epochs[-1]:
             return vals[-1]
 
         idx = bisect_right(self.epochs, t) - 1
         idx = max(0, min(idx, len(self.epochs) - 2))
+        v0, v1 = vals[idx], vals[idx + 1]
+        if v0 is None or v1 is None:
+            return None
+
         t0, t1 = self.epochs[idx], self.epochs[idx + 1]
         frac = (t - t0) / (t1 - t0) if t1 > t0 else 0.0
-        return vals[idx] + frac * (vals[idx + 1] - vals[idx])
+        return v0 + frac * (v1 - v0)
+
+    def code_at(self, timestamp: datetime) -> int | None:
+        """Return nearest-hour WMO weather code, or None if out of range."""
+        vals = self.variables.get("weather_code", [])
+        if not self.epochs or not vals or not self.in_range(timestamp):
+            return None
+        dt = (
+            timestamp.replace(tzinfo=UTC)
+            if timestamp.tzinfo is None
+            else timestamp.astimezone(UTC)
+        )
+        t = dt.timestamp()
+        idx = bisect_right(self.epochs, t) - 1
+        idx = max(0, min(idx, len(self.epochs) - 1))
+        if idx + 1 < len(self.epochs) and abs(self.epochs[idx + 1] - t) < abs(
+            t - self.epochs[idx]
+        ):
+            idx += 1
+        val = vals[idx]
+        return int(val) if val is not None else None
 
 
 def _fetch_chunk(
@@ -87,9 +191,23 @@ def _fetch_chunk(
     if cached is not None:
         payload = cached
     else:
-        for attempt in range(MAX_429_RETRIES + 1):
-            resp = requests.get(OPENMETEO_URL, params=params, timeout=REQUEST_TIMEOUT_S)
-            if resp.status_code == 429 and attempt < MAX_429_RETRIES:
+        resp: requests.Response | None = None
+        for attempt in range(MAX_RETRIES + 1):
+            try:
+                resp = requests.get(
+                    OPENMETEO_URL, params=params, timeout=REQUEST_TIMEOUT_S
+                )
+            except requests.Timeout as exc:
+                if attempt < MAX_RETRIES:
+                    time.sleep(1.0 * (attempt + 1))
+                    continue
+                raise WeatherError(
+                    f"Open-Meteo request timed out: {exc}", is_timeout=True
+                ) from exc
+            except requests.RequestException as exc:
+                raise WeatherError(f"Open-Meteo request failed: {exc}") from exc
+
+            if resp.status_code == 429 and attempt < MAX_RETRIES:
                 retry_after = resp.headers.get("Retry-After")
                 delay = (
                     float(retry_after)
@@ -99,8 +217,13 @@ def _fetch_chunk(
                 if delay <= 5.0:
                     time.sleep(delay)
                     continue
-            resp.raise_for_status()
+            if not resp.ok:
+                raise WeatherError(
+                    f"Open-Meteo HTTP {resp.status_code}: {resp.text[:200]}"
+                )
             break
+
+        assert resp is not None
         data = resp.json()
         payload = data if isinstance(data, list) else [data]
         cache.set(cache_key, payload, timeout=settings.WEATHER_CACHE_TTL)
@@ -116,6 +239,8 @@ def _fetch_chunk(
                     "wind_speed_10m": hourly.get("wind_speed_10m", []),
                     "rain": hourly.get("rain", []),
                     "snowfall": hourly.get("snowfall", []),
+                    "temperature_2m": hourly.get("temperature_2m", []),
+                    "weather_code": hourly.get("weather_code", []),
                 },
             )
         )

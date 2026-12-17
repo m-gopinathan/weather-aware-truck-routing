@@ -1,0 +1,43 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [-86.7816, 36.1627],
+          [-85.3, 36.12],
+          [-83.9207, 35.9606],
+          [-82.5515, 35.5951]
+        ]
+      },
+      "properties": {
+        "summary": {
+          "distance": 458300.0,
+          "duration": 16500.0
+        },
+        "segments": [
+          {
+            "distance": 458300.0,
+            "duration": 16500.0,
+            "steps": [
+              {
+                "distance": 348300.0,
+                "duration": 12500.0,
+                "name": "I-40 E",
+                "way_points": [0, 2]
+              },
+              {
+                "distance": 110000.0,
+                "duration": 4000.0,
+                "name": "I-26 E",
+                "way_points": [2, 3]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

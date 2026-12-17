@@ -87,12 +87,12 @@ def test_series_interpolation_and_null_handling() -> None:
     )
     t_mid = datetime(2026, 12, 16, 12, 30, tzinfo=UTC)
     assert series.at("wind_speed_10m", t_mid) == pytest.approx(15.0)
-    assert series.at("rain", t_mid) == pytest.approx(0.2)
+    assert series.at("rain", t_mid) is None
     assert (
-        series.at("wind_speed_10m", datetime(2026, 12, 16, 11, 0, tzinfo=UTC)) == 10.0
+        series.at("wind_speed_10m", datetime(2026, 12, 16, 11, 0, tzinfo=UTC)) is None
     )
     assert (
-        series.at("wind_speed_10m", datetime(2026, 12, 16, 14, 0, tzinfo=UTC)) == 20.0
+        series.at("wind_speed_10m", datetime(2026, 12, 16, 14, 0, tzinfo=UTC)) is None
     )
 
 
@@ -108,6 +108,8 @@ def test_fetch_weather_single_dict_normalisation_and_cache(
         nonlocal calls
         calls += 1
         resp = MagicMock()
+        resp.status_code = 200
+        resp.ok = True
         resp.raise_for_status.return_value = None
         resp.json.return_value = {
             "hourly": {
