@@ -2,8 +2,8 @@
 
 A production-quality full-stack web application (React + TypeScript + MapLibre GL + Django REST Framework) that recommends the safest truck route between an origin and a destination by analyzing forecasted weather at each checkpoint's ETA, truck load weight, and travel time.
 
-- **Live Demo:** _[Add Vercel + Render URL]_
-- **Walkthrough Video (Loom):** _[Add Loom link]_
+- **Live Demo:** https://weather-aware-truck-routing-fronten-beige.vercel.app/
+- **Walkthrough Video (Loom):** https://www.loom.com/share/b79bee2050e94cf399069bbea94301d0
 - **Screenshot:** _[Add application screenshot]_
 
 ---
